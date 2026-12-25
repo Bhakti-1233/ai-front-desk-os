@@ -1,0 +1,432 @@
+{
+  "name": "AI Front Desk OS \u2014 Follow-Up on Outcome (Step 7 Demo)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "sticky",
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -820,
+        -360
+      ],
+      "parameters": {
+        "color": 4,
+        "width": 520,
+        "height": 340,
+        "content": "## AI Front Desk OS \u2014 Follow-Up (Step 7, DEMO)\n\n1. Import this file in n8n, click **Activate**.\n2. Open node 1, copy the **Production Webhook URL**.\n3. Paste it in `.env` next to api.py as `N8N_WEBHOOK_URL=...` \u2014 never share/screenshot that URL.\n4. Run FastAPI + test_client.py. Each finished outcome arrives here and the Switch routes it.\n\nDemo mode simulates every send (no credentials). Day-1/day-3 and reminder waits are labelled in messages \u2014 add Wait nodes + CRM status checks for production. Enable WhatsApp/Gmail nodes at bottom for real sending."
+      }
+    },
+    {
+      "id": "webhook",
+      "name": "1. Outcome webhook (from FastAPI)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-front-desk-followup",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "ai-front-desk-followup"
+    },
+    {
+      "id": "normalize",
+      "name": "2. Clean outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst body = input.body || input;\nconst clean = (v) => String(v ?? '').trim();\nreturn [{ json: {\n  thread_id: clean(body.thread_id),\n  name: clean(body.name) || 'there',\n  service: clean(body.service) || 'appointment',\n  score: body.score ?? '',\n  route: clean(body.route),\n  outcome: clean(body.outcome),\n  booked_slot: clean(body.booked_slot),\n  reply: clean(body.reply),\n  received_at: new Date().toISOString(),\n}}];"
+      }
+    },
+    {
+      "id": "switch",
+      "name": "3. Switch by outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -280,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "appointment_booked",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "booked"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "nurture_followup",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "answered_nurture",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "nurture"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "human_approved_reply_sent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "human_edited_reply_sent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "human_rejected_draft",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "booking_conflict_offered_alternative",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "awaiting_slot_choice",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "conflict"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "booked",
+      "name": "4a. DEMO confirmation + reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        -300
+      ],
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\n// DEMO ONLY: simulated send. For a real client, enable the\n// WhatsApp / Gmail nodes below and connect credentials there.\nreturn [{ json: { ...lead, demo_sent: [\n      `CONFIRMATION -> ${lead.name}: Hi ${lead.name}, your ${lead.service} is confirmed for ${lead.booked_slot}. Reply to reschedule.`,\n      `REMINDER (schedule 1 day before in production) -> ${lead.name}: Reminder: your ${lead.service} is tomorrow (${lead.booked_slot}). See you soon!`\n] } }];"
+      }
+    },
+    {
+      "id": "nurture",
+      "name": "4b. DEMO nurture day1 + day3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\n// DEMO ONLY: simulated send. For a real client, enable the\n// WhatsApp / Gmail nodes below and connect credentials there.\nreturn [{ json: { ...lead, demo_sent: [\n      `FOLLOW-UP DAY 1 (Wait 1 day in production) -> ${lead.name}: Hi ${lead.name}, thanks for enquiring about ${lead.service}. Want me to book a visit?`,\n      `FOLLOW-UP DAY 3 (Wait 2 more days, check CRM status first) -> ${lead.name}: Hi ${lead.name}, still happy to help with ${lead.service} whenever you're ready. Reply STOP to opt out.`\n] } }];"
+      }
+    },
+    {
+      "id": "approved",
+      "name": "4c. DEMO send approved reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\n// DEMO ONLY: simulated send. For a real client, enable the\n// WhatsApp / Gmail nodes below and connect credentials there.\nreturn [{ json: { ...lead, demo_sent: [\n      `APPROVED REPLY -> ${lead.name}: ${lead.reply}`\n] } }];"
+      }
+    },
+    {
+      "id": "conflict",
+      "name": "4d. DEMO alternative slot message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\n// DEMO ONLY: simulated send. For a real client, enable the\n// WhatsApp / Gmail nodes below and connect credentials there.\nreturn [{ json: { ...lead, demo_sent: [\n      `ALTERNATIVE SLOT -> ${lead.name}: ${lead.reply}`\n] } }];"
+      }
+    },
+    {
+      "id": "other",
+      "name": "4e. DEMO other outcome (log only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        500
+      ],
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\n// DEMO ONLY: simulated send. For a real client, enable the\n// WhatsApp / Gmail nodes below and connect credentials there.\nreturn [{ json: { ...lead, demo_sent: [\n      `NO FOLLOW-UP RULE for outcome=${lead.outcome} -> ${lead.name}: logged only, nothing sent.`\n] } }];"
+      }
+    },
+    {
+      "id": "respond",
+      "name": "5. Respond to FastAPI",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, outcome: $json.outcome, demo_sent: $json.demo_sent }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "whatsapp",
+      "name": "REAL WhatsApp send (disabled - add credentials)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        260,
+        320
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "",
+        "recipientPhoneNumber": "={{ $json.phone }}",
+        "textBody": "={{ $json.demo_sent[0] }}",
+        "additionalFields": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "gmail",
+      "name": "REAL Gmail send (disabled - add credentials)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        260,
+        500
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ 'Update on your ' + $json.service }}",
+        "message": "={{ $json.demo_sent[0] }}",
+        "options": {}
+      },
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "1. Outcome webhook (from FastAPI)": {
+      "main": [
+        [
+          {
+            "node": "2. Clean outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Clean outcome": {
+      "main": [
+        [
+          {
+            "node": "3. Switch by outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Switch by outcome": {
+      "main": [
+        [
+          {
+            "node": "4a. DEMO confirmation + reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4b. DEMO nurture day1 + day3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4c. DEMO send approved reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4d. DEMO alternative slot message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4e. DEMO other outcome (log only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4a. DEMO confirmation + reminder": {
+      "main": [
+        [
+          {
+            "node": "5. Respond to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4b. DEMO nurture day1 + day3": {
+      "main": [
+        [
+          {
+            "node": "5. Respond to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4c. DEMO send approved reply": {
+      "main": [
+        [
+          {
+            "node": "5. Respond to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4d. DEMO alternative slot message": {
+      "main": [
+        [
+          {
+            "node": "5. Respond to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4e. DEMO other outcome (log only)": {
+      "main": [
+        [
+          {
+            "node": "5. Respond to FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

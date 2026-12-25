@@ -1,0 +1,53 @@
+# AI Front Desk OS — Step 9: run API + dashboard together
+#
+#   docker compose up --build
+#
+#   API:       http://localhost:8000/health
+#   Dashboard: http://localhost:8501
+#   Stop:      Ctrl+C, then `docker compose down`
+#
+# Both services share the `frontdesk-data` volume mounted at /app/data,
+# so leads the API writes to crm_log.csv appear on the dashboard.
+# Optional: copy .env.example to .env and set N8N_WEBHOOK_URL to send
+# follow-ups through your n8n workflow instead of simulating them.
+
+services:
+  api:
+    build: .
+    container_name: ai-front-desk-api
+    command: ["python", "-m", "uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - frontdesk-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    container_name: ai-front-desk-dashboard
+    command: ["python", "-m", "streamlit", "run", "dashboard.py", "--server.address", "0.0.0.0", "--server.port", "8501", "--server.headless", "true"]
+    ports:
+      - "8501:8501"
+    volumes:
+      - frontdesk-data:/app/data
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  frontdesk-data:
